@@ -1,0 +1,194 @@
+// ==================================
+// Stable Ultimate JANKI AI for Replit
+// ==================================
+const express = require("express");
+const fetch = require("node-fetch");
+const mongoose = require("mongoose");
+const bcrypt = require("bcryptjs");
+const jwt = require("jsonwebtoken");
+const cors = require("cors");
+require("dotenv").config();
+
+const app = express();
+app.use(cors());
+app.use(express.json());
+app.use(express.static("public"));
+
+// ==========================
+// DATABASE
+// ==========================
+mongoose.connect(process.env.MONGO_URI, { useNewUrlParser: true, useUnifiedTopology: true })
+  .then(() => console.log("🌱 MongoDB connected"))
+  .catch(err => console.log("MongoDB connection error:", err));
+
+// -------------------------
+// Schemas
+// -------------------------
+const UserSchema = new mongoose.Schema({
+  username: String,
+  email: String,
+  password: String,
+  isPremium: { type: Boolean, default: false },
+});
+const User = mongoose.model("User", UserSchema);
+
+const ChatSchema = new mongoose.Schema({
+  user: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+  sessionId: String,
+  mode: String,
+  language: { type: String, default: "English" },
+  messages: [{ role: String, text: String, timestamp: { type: Date, default: Date.now } }],
+}, { timestamps: true });
+const Chat = mongoose.model("Chat", ChatSchema);
+
+// ==========================
+// AUTH ROUTES
+// ==========================
+app.post("/signup", async (req, res) => {
+  const { username, email, password } = req.body;
+  try {
+    const hashed = await bcrypt.hash(password, 10);
+    await User.create({ username, email, password: hashed });
+    res.json({ success: true, message: "Account created 🌸" });
+  } catch (e) { res.status(400).json({ success: false, error: e.message }); }
+});
+
+app.post("/login", async (req, res) => {
+  const { email, password } = req.body;
+  try {
+    const user = await User.findOne({ email });
+    if (!user) return res.status(404).json({ error: "User not found" });
+    const match = await bcrypt.compare(password, user.password);
+    if (!match) return res.status(401).json({ error: "Wrong password" });
+    const token = jwt.sign({ id: user._id }, process.env.SESSION_SECRET, { expiresIn: "7d" });
+    res.json({ success: true, token, user: { username: user.username, isPremium: user.isPremium } });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+
+// ==========================
+// PREMIUM CHECK
+// ==========================
+async function premiumMiddleware(req, res, next) {
+  const token = req.headers.authorization?.split(" ")[1];
+  if (!token) return res.status(401).json({ error: "No token" });
+  try {
+    const decoded = jwt.verify(token, process.env.SESSION_SECRET);
+    const user = await User.findById(decoded.id);
+    if (!user || !user.isPremium) return res.status(403).json({ error: "Premium required" });
+    req.user = user;
+    next();
+  } catch (e) { res.status(401).json({ error: "Invalid token" }); }
+}
+
+// ==========================
+// DHARM QUOTES
+// ==========================
+const dharmQuotes = [
+  "You have the right to perform your actions, but not the fruits of the actions. – Bhagavad Gita 2.47",
+  "The mind acts like an enemy for those who do not control it. – Bhagavad Gita 6.6",
+  "Yoga is the journey of the self, through the self, to the self. – Bhagavad Gita 6.20",
+  "Do your duty without attachment to results. – Bhagavad Gita",
+  "Truth is one; sages call it by various names. – Rig Veda",
+];
+
+// ==========================
+// CHAT ROUTE
+// ==========================
+app.post("/chat", async (req, res) => {
+  const { token, sessionId, message, mode = "learning", language = "English" } = req.body;
+  let userId = null;
+  if (token) {
+    try { userId = jwt.verify(token, process.env.SESSION_SECRET).id } catch (e) {}
+  }
+
+  let chat = await Chat.findOne({ user: userId, sessionId });
+  if (!chat) chat = new Chat({ user: userId, sessionId, mode, language, messages: [] });
+
+  chat.messages.push({ role: "user", text: message });
+
+  // ----- Custom Responses -----
+  if (/who (built|created) you/i.test(message)) {
+    const reply = "I was built by Aayush Kashyap, the Krishna cult 🌸";
+    chat.messages.push({ role: "assistant", text: reply });
+    await chat.save();
+    return res.json({ reply, chatId: chat._id });
+  }
+
+  if (/what is sanatan dharm|sanatan dharma/i.test(message)) {
+    const reply = `
+Sanātana Dharma (सनातन धर्म)
+
+Meaning: "Eternal dharma" or "eternal order"
+
+Alternative name for: Hinduism, especially used by Hindus themselves.
+
+Core Idea:
+Refers to the eternal duties and religious practices incumbent upon all Hindus.
+These duties are universal.
+
+Cultural Context:
+Followers often call themselves Sanatanis.
+Became popular in the 19th century through figures like Pandit Shraddha Ram.
+
+Apart from religious meaning, it also has social and political significance for Hindus.
+`;
+    chat.messages.push({ role: "assistant", text: reply });
+    await chat.save();
+    return res.json({ reply, chatId: chat._id });
+  }
+
+  if (mode === "meditation" && message.toLowerCase().includes("start")) {
+    const mantra = "Om Krishnaya Vasudevaya Haraye Paramatmane, Pranata: Kleshanashaya Govindaya Namo Nama";
+    const reply = `Let's begin meditation. Focus on your breath and repeat this mantra:\n${mantra}`;
+    chat.messages.push({ role: "assistant", text: reply });
+    await chat.save();
+    return res.json({ reply, chatId: chat._id });
+  }
+
+  // ----- OpenAI Call -----
+  let systemInstruction = `You are JANKI AI, a friendly, multi-mode assistant. Answer in ${language}.`;
+  switch (mode) {
+    case "learning": systemInstruction += " Teach concepts step by step."; break;
+    case "reasoning": systemInstruction += " Solve puzzles step by step."; break;
+    case "problem-solving": systemInstruction += " Solve coding or math problems in detail."; break;
+    case "perception": systemInstruction += " Analyze text or images carefully."; break;
+    case "data-analysis": systemInstruction += " Analyze datasets and find patterns."; break;
+    case "automation": systemInstruction += " Suggest automation steps for tasks."; break;
+    case "storytelling": systemInstruction += " Create stories with plot and characters."; break;
+    case "poetry": systemInstruction += " Create poems with rhyme and style."; break;
+    case "creative": systemInstruction += " Generate creative content for marketing or fun."; break;
+    case "dharm": systemInstruction += " Share spiritual knowledge, meditation, mantras, and Dharma philosophy."; break;
+    case "meditation": systemInstruction += " Guide meditation step by step and suggest mantras."; break;
+  }
+
+  try {
+    const response = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer " + process.env.OPENAI_API_KEY
+      },
+      body: JSON.stringify({
+        model: "gpt-4o-mini",
+        messages: [
+          { role: "system", content: systemInstruction },
+          ...chat.messages.map(m => ({ role: m.role === "user" ? "user" : "assistant", content: m.text }))
+        ]
+      })
+    });
+    const data = await response.json();
+    const reply = data.choices[0].message.content;
+    chat.messages.push({ role: "assistant", text: reply });
+    await chat.save();
+    return res.json({ reply, chatId: chat._id });
+  } catch (e) {
+    console.log("OpenAI error:", e);
+    return res.json({ reply: "JANKI is tired 😴 Please try again." });
+  }
+});
+
+// ==========================
+// SERVER START
+// ==========================
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => console.log(`🌸 Ultimate JANKI AI running on port ${PORT}`));

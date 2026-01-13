@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Janki Login</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+  <style>
+    body {
+      margin: 0;
+      height: 100vh;
+      background: #0f172a;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      color: #e5e7eb;
+    }
+
+    .card {
+      width: 360px;
+      background: #020617;
+      border-radius: 16px;
+      padding: 30px;
+      box-shadow: 0 0 40px rgba(0,0,0,0.6);
+      text-align: center;
+    }
+
+    .logo {
+      font-size: 28px;
+      font-weight: 700;
+      color: #22c55e;
+      margin-bottom: 10px;
+    }
+
+    .subtitle {
+      font-size: 14px;
+      color: #9ca3af;
+      margin-bottom: 25px;
+    }
+
+    input {
+      width: 100%;
+      padding: 12px;
+      border-radius: 10px;
+      border: none;
+      outline: none;
+      margin-bottom: 12px;
+      background: #020617;
+      color: #e5e7eb;
+      border: 1px solid #1f2933;
+      font-size: 14px;
+    }
+
+    input::placeholder {
+      color: #6b7280;
+    }
+
+    button {
+      width: 100%;
+      padding: 12px;
+      border-radius: 10px;
+      border: none;
+      background: #22c55e;
+      color: #022c22;
+      font-weight: 600;
+      font-size: 15px;
+      cursor: pointer;
+      transition: 0.2s;
+    }
+
+    button:hover {
+      background: #16a34a;
+    }
+
+    .divider {
+      margin: 18px 0;
+      font-size: 13px;
+      color: #6b7280;
+    }
+
+    .footer {
+      margin-top: 20px;
+      font-size: 12px;
+      color: #6b7280;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="card">
+    <div class="logo">Janki</div>
+    <div class="subtitle">Login with OTP to continue</div>
+
+    <input type="email" id="email" placeholder="Enter your email" />
+    <button onclick="sendOTP()">Send OTP</button>
+
+    <div class="divider">Enter OTP</div>
+
+    <input type="text" id="otp" placeholder="6-digit OTP" />
+    <button onclick="verifyOTP()">Verify & Login</button>
+
+    <div class="footer">
+      Built by Aayush Kashyap
+    </div>
+  </div>
+
+  <script>
+    async function sendOTP() {
+      const email = document.getElementById("email").value;
+      if (!email) return alert("Enter email");
+
+      await fetch("/send-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+
+      alert("OTP sent to your email");
+    }
+
+    async function verifyOTP() {
+      const otp = document.getElementById("otp").value;
+      if (!otp) return alert("Enter OTP");
+
+      const res = await fetch("/verify-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ otp }),
+      });
+
+      if (res.ok) {
+        alert("Login successful");
+        window.location.href = "/";
+      } else {
+        alert("Invalid OTP");
+      }
+    }
+  </script>
+
+</body>
+</html>
